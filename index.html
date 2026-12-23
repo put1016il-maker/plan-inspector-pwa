@@ -2741,6 +2741,7 @@ const UnitUI = {
     const us = el("select", { "aria-label": "戶別快速切換", onchange: () => UnitUI.go(UnitUI.floor(), us.value) }, el("option", { value: "" }, "戶別"), names.map(x => el("option", { value: x }, x))); us.value = App.unit;
     const picking = Struct.ctx && Struct.ctx.pick;
     B.append(fs, us, el("span", { class: "badge", id: "unitBadge", role: "status" }), el("button", { class: "pri", onclick: UnitUI.add }, "+ 新增本戶錯誤"), el("button", { onclick: UnitUI.matrix }, "戶別進度矩陣"), el("button", { onclick: UnitUI.pass }, "本戶通過"),
+      ...(App.unit ? [el("button", { onclick: () => PI.ReportExport.openDialog({ floor: UnitUI.floor(), unit: App.unit }) }, "出圖卡")] : []),
       el("button", { class: picking ? "on" : "", onclick: () => picking ? Struct.stop() : UnitUI.frame() }, picking ? "取消框選" : "戶別範圍框"),
       el("button", { class: UnitUI.mask ? "on" : "", "aria-pressed": String(UnitUI.mask), onclick: () => { UnitUI.mask = !UnitUI.mask; if (Store.db) Store.setSetting("unitMask", UnitUI.mask).catch(() => { }); UnitUI.bar(); Viewer.redraw(); } }, "框外變暗：" + (UnitUI.mask ? "開" : "關")),
       el("button", { onclick: UnitUI.manage }, "管理戶別"));
@@ -3137,7 +3138,7 @@ const App = {
     const tb = $("toolbar"), left = tb.scrollLeft; tb.innerHTML = "";
     tb.append(el("button", { class: Pins.placing ? "on" : "", "aria-pressed": String(Pins.placing), onclick: () => Pins.setPlacing(!Pins.placing) }, "釘點模式：" + (Pins.placing ? "開" : "關")),
       ...(App.mode === "arch" ? Measure.tools() : App.mode === "struct" ? Struct.tools() : App.mode === "mep" ? Ov.tools() : []),
-      el("button", { onclick: App.exportExcel }, "匯出 Excel"), el("button", { onclick: App.exportBackup }, "匯出備份"), el("button", { onclick: () => $("fileIn").click() }, "匯入還原"));
+      el("button", { onclick: App.exportExcel }, "匯出 Excel"), el("button", { onclick: () => PI.ReportExport.openDialog() }, "包商圖卡"), el("button", { onclick: App.exportBackup }, "匯出備份"), el("button", { onclick: () => $("fileIn").click() }, "匯入還原"));
     tb.scrollLeft = left; // 手機工具列要橫向捲動，重繪後留在原位
     UnitUI.bar();
   },
@@ -3490,6 +3491,7 @@ window.PI.App = App; Object.assign(window.PI, { Store, Importers, Viewer, Layers
 App.start();
 })();
 </script>
+<script src="./report_export.js"></script>
 <script src="./drive_sync.js"></script>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
