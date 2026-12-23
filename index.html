@@ -132,6 +132,17 @@ footer{flex:none;height:calc(var(--foot) + env(safe-area-inset-bottom));padding-
 #lightbox img{max-width:100%;max-height:100%;object-fit:contain}
 #backupTip{flex:none;font-size:13px;color:var(--mut);background:#1b1e25;border-bottom:1px solid var(--line);padding:3px 8px}
 #backupTip summary{cursor:pointer}
+.sync-pill{flex:0 1 auto;min-width:0;max-width:13em;min-height:32px;padding:2px 10px;border-radius:16px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sync-pill::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--mut)}
+.sync-pill[data-state=idle]::before{background:var(--ok)}
+.sync-pill[data-state=syncing]::before{background:var(--acc)}
+.sync-pill[data-state=needs_reauth]::before{background:var(--warn)}
+.sync-pill[data-state=error]::before{background:var(--bad)}
+@media (max-width:719px){header .spacer{display:none}.sync-pill{flex:1 1 0;max-width:none;padding:2px 6px;font-size:11px}}
+#syncCard summary{cursor:pointer;padding:8px 0}
+#syncCard ol{padding-left:1.5em;margin:4px 0;overflow-wrap:anywhere}
+#syncCard .sync-auto{color:var(--fg)}
+#syncCard input[type=checkbox]{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -140,6 +151,7 @@ footer{flex:none;height:calc(var(--foot) + env(safe-area-inset-bottom));padding-
     <span class="title">平面圖查驗</span>
     <div id="modeTabs"></div>
     <span class="spacer"></span>
+    <button id="syncStatusPill" type="button" class="sync-pill" title="Google 雲端自動同步狀態">未連結雲端</button>
     <button id="btnImport" class="pri">匯入</button>
     <button id="btnLayers">圖層</button>
     <button id="btnSettings">設定</button>
@@ -1611,6 +1623,8 @@ const el = (tag, attrs, ...kids) => {
    measurements、scales：量測與比例尺（欄位見 MeasureCore）
    layerGroups : 機電圖層手動分組 {id: 圖的識別碼, map: {圖層: 群組}, updatedAt}
    overlays    : 套疊與對齊參數（欄位見 Overlay，不含圖面）；unitList、unitBoxes：戶別清單與範圍框（欄位見 Units）。第 5 版新增 */
+// 通知雲端同步（drive_sync.js）；沒載入或出錯都不影響本機存檔
+const cloud = (fn, ...a) => { try { if (window.PI && PI.DriveSync && PI.DriveSync[fn]) PI.DriveSync[fn](...a); } catch (e) { console.warn("[DriveSync]", e); } };
 const Store = {
   db: null,
   open() {
@@ -1655,20 +1669,25 @@ const Store = {
   // 查驗資料寫入：{store: [值…]} 同一交易全部成功或全部不寫，完成後逐筆讀回比對內容
   async commit(sets) {
     const names = Object.keys(sets).filter(n => sets[n].length); if (!names.length) return;
+    cloud("stamp", sets);
     await Store.tx(names, "readwrite", (...ss) => { ss.forEach((s, i) => { for (const v of sets[names[i]]) names[i] === "records" ? s.add(v) : s.put(v); }); });
+    for (const n of names) cloud("onLocalWrite", n, { values: sets[n] });
     for (const n of names) for (const v of sets[n])
       if (JSON.stringify(await Store.getP(n, n === "settings" || n === "overrides" ? v.key : v.id)) !== JSON.stringify(v)) throw new Error("存檔後讀回比對不一致");
   },
-  put(store, val) { return Store.tx(store, "readwrite", s => { s.put(val); }); },
+  async put(store, val) { cloud("stamp", { [store]: [val] }); await Store.tx(store, "readwrite", s => { s.put(val); }); cloud("onLocalWrite", store, { values: [val] }); }, // setSetting 也走這裡
   // 存圖：中繼＋本體同一交易，完成後立刻讀回比對實體數與雜湊
   async saveDrawing(meta, pkg) {
+    cloud("stamp", { drawings: [meta] });
     await Store.tx(["drawings", "pkgdata"], "readwrite", (d, p) => { d.put(meta); p.put({ id: meta.id, pkg }); });
     const back = await Store.getP("pkgdata", meta.id), m2 = await Store.getP("drawings", meta.id);
     if (!back || !m2 || Pkg.count(back.pkg) !== meta.entityCount || Util.hash(JSON.stringify(back.pkg)) !== meta.hash)
       throw new Error("存檔後讀回比對不一致");
+    cloud("onLocalWrite", "drawings", { values: [meta] });
   },
   async deleteDrawing(id) {
     await Store.tx(["drawings", "pkgdata"], "readwrite", (d, p) => { d.delete(id); p.delete(id); });
+    cloud("onLocalWrite", "drawings", { deletedId: id });
     // 查驗紀錄、照片不隨圖刪除；重新匯入同一份圖包後會再顯示
   },
   async getSetting(key, def) { const r = await Store.getP("settings", key); return r ? r.value : def; },
@@ -3449,6 +3468,8 @@ const App = {
       el("p", { class: "note" }, "把構件規則、機電圖層對照、空間與類別清單、水電錯誤類型、戶別名稱、預設值帶到下一個建案或另一支手機。檔案不含圖面、點位、照片、量測、戶別範圍框、套疊對齊和歷次紀錄；要保存查驗紀錄請用下方的「匯出備份」。"),
       el("div", { class: "row" }, el("button", { class: "pri", onclick: App.exportTemplate }, "匯出換案模板"), el("button", { onclick: () => $("fileIn").click() }, "匯入換案模板"))));
 
+    if (PI.DriveSync && PI.DriveSync.renderSettingsCard) S.append(PI.DriveSync.renderSettingsCard());
+
     // 儲存空間
     S.append(el("h3", {}, "儲存空間與查驗紀錄備份"));
     const sc = el("div", { class: "card" });
@@ -3469,6 +3490,7 @@ window.PI.App = App; Object.assign(window.PI, { Store, Importers, Viewer, Layers
 App.start();
 })();
 </script>
+<script src="./drive_sync.js"></script>
 <script>
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', function () { navigator.serviceWorker.register('./sw.js').catch(function () {}); });
