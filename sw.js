@@ -1,6 +1,6 @@
 /* 平面圖查驗工具 PWA：離線優先 Service Worker，只處理同源請求，不連任何外部網址 */
 "use strict";
-const CACHE = "plan-inspector-pwa-v3";
+const CACHE = "plan-inspector-pwa-v4";
 const PRECACHE = ["./", "./index.html", "./report_export.js", "./drive_sync.js", "./manifest.json", "./icon-192.png", "./icon-512.png"];
 
 self.addEventListener("install", (e) => {
